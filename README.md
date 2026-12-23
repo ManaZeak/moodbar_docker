@@ -23,3 +23,18 @@ This repo is a fork of the repo [exaile/moodbar](https://github.com/exaile/moodb
 The moodbar component will be present in a docker image with a small python server.
 
 This server is used to allow ManaZeak to launch moodbar command.
+
+## Usage
+
+To write a moodbar to a file with a custom pixel count:
+
+```sh
+moodbar -o OUTPUT INPUT RESOLUTION
+```
+
+The resolution argument is optional and defaults to 1000 pixels. Raw RGB data can also
+be written to stdout:
+
+```sh
+moodbar INPUT [RESOLUTION]
+```

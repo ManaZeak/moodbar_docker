@@ -19,6 +19,7 @@
 
 import os
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -26,9 +27,20 @@ import unittest
 import numpy as np
 
 
-GST_LAUNCH = shlex.split(os.environ.get('GST_LAUNCH', 'gst-launch-1.0'))
+def get_program_with_default(var: str, default: str) -> list[str]:
+    value = os.environ.get(var)
+    if value:
+        return shlex.split(value)
+    if "/" not in default:
+        value = shutil.which(default)
+        if value:
+            return [value]
+    return [default]
+
+
+GST_LAUNCH = get_program_with_default('GST_LAUNCH', 'gst-launch-1.0')
 MOODBAR_EXE_DEFAULT = './moodbar'
-MOODBAR = shlex.split(os.environ.get('MOODBAR', MOODBAR_EXE_DEFAULT))
+MOODBAR = get_program_with_default('MOODBAR', MOODBAR_EXE_DEFAULT)
 
 
 def create_dummy_audio(path: str) -> None:
@@ -51,10 +63,16 @@ def create_dummy_audio(path: str) -> None:
     subprocess.check_call(cmd, stdout=subprocess.DEVNULL)
 
 
-def call_moodbar(inpath: str, outpath: str):
-    cmd = MOODBAR + ['-o', outpath, inpath]
+def call_moodbar(inpath: str, outpath: str | None,
+                 resolution: int | None = None) -> bytes:
+    cmd = [*MOODBAR]
+    if outpath is not None:
+        cmd += ['-o', outpath]
+    cmd.append(inpath)
+    if resolution is not None:
+        cmd.append(str(resolution))
     try:
-        return subprocess.check_call(cmd)
+        return subprocess.check_output(cmd)
     except FileNotFoundError as e:
         if e.filename == MOODBAR_EXE_DEFAULT:
             raise FileNotFoundError("Could not find moodbar executable. "
@@ -76,6 +94,30 @@ class MoodbarTest(unittest.TestCase):
             create_dummy_audio(audiopath)
             moodpath = os.path.join(tmpdir, '안녕.mood')
             call_moodbar(audiopath, moodpath)
+
+    def test_stdout(self):
+        """Test that the 1-arg (no -o) syntax works."""
+        with tempfile.TemporaryDirectory(prefix='moodbar-test.') as tmpdir:
+            audiopath = os.path.join(tmpdir, 'test.ogg')
+            create_dummy_audio(audiopath)
+            moodpath = os.path.join(tmpdir, 'test.mood')
+            call_moodbar(audiopath, moodpath)
+            output = call_moodbar(audiopath, None)
+            with open(moodpath, 'rb') as f:
+                self.assertEqual(output, f.read())
+
+    def test_custom_resolution(self):
+        """Test that the existing custom resolution argument is preserved."""
+        with tempfile.TemporaryDirectory(prefix='moodbar-test.') as tmpdir:
+            audiopath = os.path.join(tmpdir, 'test.ogg')
+            create_dummy_audio(audiopath)
+            moodpath = os.path.join(tmpdir, 'test.mood')
+            call_moodbar(audiopath, moodpath, 300)
+            output = call_moodbar(audiopath, None, 300)
+            with open(moodpath, 'rb') as f:
+                expected = f.read()
+            self.assertEqual(output, expected)
+            self.assertEqual(len(expected), 300 * 3)
 
     def test_colors(self):
         """Test that colors are close enough to the expected ones."""
