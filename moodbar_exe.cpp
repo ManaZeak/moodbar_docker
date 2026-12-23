@@ -24,6 +24,10 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <fcntl.h> // For _O_BINARY
+#include <io.h>    // For _setmode
+#include <stdio.h> // For _fileno, stdout
 #endif
 
 #include <future>
@@ -33,6 +37,7 @@
 #include <string>
 
 #ifdef _WIN32
+#include <algorithm>
 #include <vector>
 #endif
 
@@ -46,12 +51,16 @@ using GFileOutputStreamH =
 
 namespace {
 void printUsage(std::ostream &stream, const char *exe) {
-  stream << "Usage: " << exe << " -o OUTPUT INPUT" << std::endl;
+  stream << "Usage:\n"
+         << "  " << exe << " -o OUTPUT INPUT [RESOLUTION]\n"
+         << "  " << exe << " INPUT [RESOLUTION]" << std::endl;
 }
 } // namespace
 
 int main(int argc, char *argv[]) {
-  bool isCorrectUsage = false;
+  const char *argIn, *argOut;
+  int resolution = 1000;
+
   if (argc == 2) {
     std::string argv1 = argv[1];
     if (argv1 == "--version") {
@@ -60,18 +69,29 @@ int main(int argc, char *argv[]) {
     } else if (argv1 == "--help") {
       printUsage(std::cout, argv[0]);
       return 0;
+    } else {
+      argIn = argv[1];
+      argOut = nullptr;
     }
+  } else if (argc == 4 and argv[1] == "-o"s) {
+    argIn = argv[3];
+    argOut = argv[2];
   } else if (argc == 5 and argv[1] == "-o"s) {
-    isCorrectUsage = true;
-  }
-  if (not isCorrectUsage) {
+    argIn = argv[3];
+    argOut = argv[2];
+    resolution = std::atoi(argv[4]);
+  } else if (argc == 3) {
+    argIn = argv[1];
+    argOut = nullptr;
+    resolution = std::atoi(argv[2]);
+  } else {
     printUsage(std::cerr, (argc > 0 ? argv[0] : "moodbar"));
     return 1;
   }
-
-  const char *argOut = argv[2];
-  const char *argIn = argv[3];
-  const int resolution = std::atoi(argv[4]);
+  if (resolution <= 0) {
+    std::cerr << "ERROR: Resolution must be a positive integer" << std::endl;
+    return 1;
+  }
 
   // Process input file
 
@@ -93,6 +113,19 @@ int main(int argc, char *argv[]) {
     return 1; // There should already be an error message.
 
   // Write output file
+
+  if (not argOut) {
+    const auto &data = mood.data();
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+    std::cout.write(reinterpret_cast<const char *>(data.data()), data.size());
+    if (not std::cout) {
+      std::cerr << "ERROR: Failed writing to stdout" << std::endl;
+      return 1;
+    }
+    return 0;
+  }
 
   GFileH fileOut{g_file_new_for_commandline_arg(argOut), &g_object_unref};
   GFileOutputStreamH streamOut{g_file_replace(fileOut.get(), nullptr, FALSE,
